@@ -85,6 +85,7 @@ assets = custom_target('assets',
 	input : assets_files,
 	output : 'QIAseqExomehg380720.bed',
 	command : ['cp', '@INPUT@', '@OUTDIR@/variantinterpretation_vendor/@PLAINNAME@'],
+        depends : [variantinterpretation],
 	)
 
 # need to include here, so that variantinterpretation is defined
