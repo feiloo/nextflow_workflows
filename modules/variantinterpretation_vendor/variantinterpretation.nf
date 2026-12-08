@@ -4,10 +4,9 @@ include { BCFTOOLS_INDEX                            } from './nf-core/bcftools/i
 include { SAMTOOLS_DICT                             } from './nf-core/samtools/dict/main'
 include { SAMTOOLS_FAIDX                            } from './nf-core/samtools/faidx/main'
 include { VCFPROC                                   } from './process_vcf'
-include { ENSEMBLVEP_FILTERVEP as TRANSCRIPT_FILTER } from './nf-core/ensemblvep/filtervep/main'
 include { ENSEMBLVEP_VEP                            } from './nf-core/ensemblvep/vep/main'
 include { TSV_CONVERSION                            } from './tsv_conversion'
-include { TMB_CALCULATE		                    } from './tmbcalculation'
+include { TMB_CALCULATE                             } from './tmbcalculation'
 include { UKB_TOOL                                  } from './UKB_tool'
 include { UKB_TOOL_ONCOKB                           } from './UKB_tool'
 
@@ -30,22 +29,20 @@ workflow VARIANTINTERPRETATION {
     main:
 
     // yikes, nextflow type coerces the argument values (true and false, ...) into boolean instead of keeping them strings
-	if (use_proprietary_arg == null) {
-          use_proprietary = false
-	} else if (use_proprietary_arg == true) {
-	  use_proprietary = true
-	} else if (use_proprietary_arg == false) {
-	  use_proprietary = false
-	} else {
-	  throw new IllegalArgumentException("use_proprietary must be boolean: true or false")
-	}
+    if (use_proprietary_arg == null) t{
+      use_proprietary = false
+    } else if (use_proprietary_arg == true) {
+      use_proprietary = true
+    } else if (use_proprietary_arg == false) {
+      use_proprietary = false
+    } else {
+      throw new IllegalArgumentException("use_proprietary must be boolean: true or false")
+    }
 
-	if (use_proprietary){
-		  println 'enabeling proprietary features'
-	}
+    if (use_proprietary){
+              println 'enabeling proprietary features'
+    }
 
-    // Check parameter combinations and give warnings
-    if (!params.vep) log.warn("WARNING: You deactivated VEP-based annotation. Downstream processes are working properly only with VEP-annotated VCF file as input!")
     if (!params.tsv && params.report) error("ERROR: Needs to create TSV file for generating HTML report.")
     if (!params.tsv && params.calculate_tmb) error("ERROR: Need to create TSV file for calculating TMB.")
     if (!params.bedfile && params.tag_roi) error("ERROR: Need to specify bedfile for region-of-interest tagging.")
@@ -64,20 +61,13 @@ workflow VARIANTINTERPRETATION {
     CHECKBEDFILE ( ch_bedfile )
 
     // ROI-tagging of VCF entries
-    TAGROI (    ch_bedfile,
-                vcf_tbi)
-    tagroi_vcf=TAGROI.out.vcf_tbi
+    tagroi_vcf = TAGROI (    ch_bedfile,
+                vcf_tbi).out.vcf_tbi
 
     // VCF filtering and normalization
-    VCFPROC (
-            tagroi_vcf,
-            ch_fasta
-    )
-
-
+    VCFPROC (tagroi_vcf, ch_fasta)
     // TODO: deleted vcf merging, might readd later but then cleaner
-    proc_vcf=VCFPROC.out.vcf
-        .map { meta, vcf -> tuple( meta, vcf, []) }
+    proc_vcf=VCFPROC.out.vcf.map { meta, vcf -> tuple( meta, vcf, []) }
 
     ENSEMBLVEP_VEP( proc_vcf,
                     ch_vep_genome,
@@ -86,17 +76,7 @@ workflow VARIANTINTERPRETATION {
                     ch_vep_cache,
                     fasta_ref,
                     ch_vep_extra_files)
-    ch_vcf = ENSEMBLVEP_VEP.out.vcf
-
-    // Filtering for transcripts
-    if ( params.transcriptfilter || (params.transcriptlist!=[]) ) {
-        TRANSCRIPT_FILTER(  ch_vcf,
-                            ch_transcriptlist
-        )
-        ch_vcf_tf = TRANSCRIPT_FILTER.out.output
-    } else {
-        ch_vcf_tf = ch_vcf
-    }
+    ch_vcf_tf = ENSEMBLVEP_VEP.out.vcf
 
     // Use custom filters to tag variants and create subsets
     if (params.custom_filters) {
