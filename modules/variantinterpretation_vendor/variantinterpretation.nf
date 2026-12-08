@@ -31,7 +31,7 @@ workflow VARIANTINTERPRETATION {
 
     // yikes, nextflow type coerces the argument values (true and false, ...) into boolean instead of keeping them strings
 	if (use_proprietary_arg == null) {
-      use_proprietary = false
+          use_proprietary = false
 	} else if (use_proprietary_arg == true) {
 	  use_proprietary = true
 	} else if (use_proprietary_arg == false) {

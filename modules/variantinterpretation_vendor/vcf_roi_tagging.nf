@@ -47,6 +47,16 @@ workflow TAGROI {
     ch_versions = ch_versions.mix(TABIX_TABIX.out.versions)
 
     // Annotate regions contained in the provided BED-file using INFO/ROI='TRUE'
+    addroi_args = [
+            '--output-type z',
+            '--columns CHROM,FROM,TO,ROI'
+        ].join(' ').trim()
+
+
+    rmvroi_args = [
+            '--output-type z',
+            '-x INFO/ROI'
+        ].join(' ').trim()
 
     BCFTOOLS_ADDROI (
         vcf_tbi,
