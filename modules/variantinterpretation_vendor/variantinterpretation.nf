@@ -17,11 +17,38 @@ include { SAMTOOLS_DICT                             } from './nf-core/samtools/d
 include { SAMTOOLS_FAIDX                            } from './nf-core/samtools/faidx/main'
 include { VCFPROC                                   } from './process_vcf'
 include { ENSEMBLVEP_VEP                            } from './nf-core/ensemblvep/vep/main'
-include { TSV_CONVERSION                            } from './tsv_conversion'
 include { TMB_CALCULATE                             } from './tmbcalculation'
 include { UKB_TOOL                                  } from './UKB_tool'
 include { UKB_TOOL_ONCOKB                           } from './UKB_tool'
 
+// tsv_conversion includes
+include { VEMBRANE_CREATE_FIELDS } from './vembrane/create-vembrane-fields/main'
+include { VEMBRANE_VEMBRANETABLE } from './vembrane/table/main'
+
+
+workflow TSV_CONVERSION {
+    take:
+    vcf                 // channel: [ val(meta), vcf ]
+    annotation_fields   // value: Annotation fields in INFO column
+
+    main:
+    ch_versions = Channel.empty()
+
+    VEMBRANE_CREATE_FIELDS (vcf,
+                            annotation_fields
+    )
+    ch_versions = ch_versions.mix(VEMBRANE_CREATE_FIELDS.out.versions)
+
+    VEMBRANE_VEMBRANETABLE ( vcf,
+                            VEMBRANE_CREATE_FIELDS.out.fields,
+                            VEMBRANE_CREATE_FIELDS.out.header
+    )
+    ch_versions = ch_versions.mix(VEMBRANE_VEMBRANETABLE.out.versions)
+
+    emit:
+    tsv      =   VEMBRANE_VEMBRANETABLE.out.tsv // channel: [ val(meta), .tsv ]
+    versions =   ch_versions                    // path: versions.yml
+}
 
 
 workflow TAGROI {
