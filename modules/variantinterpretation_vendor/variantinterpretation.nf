@@ -25,32 +25,6 @@ include { UKB_TOOL_ONCOKB                           } from './UKB_tool'
 include { VEMBRANE_CREATE_FIELDS } from './vembrane/create-vembrane-fields/main'
 include { VEMBRANE_VEMBRANETABLE } from './vembrane/table/main'
 
-
-workflow TSV_CONVERSION {
-    take:
-    vcf                 // channel: [ val(meta), vcf ]
-    annotation_fields   // value: Annotation fields in INFO column
-
-    main:
-    ch_versions = Channel.empty()
-
-    VEMBRANE_CREATE_FIELDS (vcf,
-                            annotation_fields
-    )
-    ch_versions = ch_versions.mix(VEMBRANE_CREATE_FIELDS.out.versions)
-
-    VEMBRANE_VEMBRANETABLE ( vcf,
-                            VEMBRANE_CREATE_FIELDS.out.fields,
-                            VEMBRANE_CREATE_FIELDS.out.header
-    )
-    ch_versions = ch_versions.mix(VEMBRANE_VEMBRANETABLE.out.versions)
-
-    emit:
-    tsv      =   VEMBRANE_VEMBRANETABLE.out.tsv // channel: [ val(meta), .tsv ]
-    versions =   ch_versions                    // path: versions.yml
-}
-
-
 workflow TAGROI {
 
     take:
@@ -226,10 +200,9 @@ workflow VARIANTINTERPRETATION {
 
     // MODULE: TSV conversion with vembrane table
 
-    TSV_CONVERSION (ch_vcf_tag,
-                    ch_annotation_fields
-    )
-    ch_tsv = TSV_CONVERSION.out.tsv
+    VEMBRANE_CREATE_FIELDS (ch_vcf_tag, ch_annotation_fields)
+    VEMBRANE_VEMBRANETABLE ( vcf, VEMBRANE_CREATE_FIELDS.out.fields, VEMBRANE_CREATE_FIELDS.out.header )
+    ch_tsv      =   VEMBRANE_VEMBRANETABLE.out.tsv
 
     // MODULE: TMB calculation
     /*
