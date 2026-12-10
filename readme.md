@@ -36,8 +36,10 @@ the simplest way is to run (portable) from a single folder,
 
 dependencies:
 
-* nextflow 25.04
-* conda
+* nextflow 25.10.9
+* miniforge (conda)
+
+see docs/ for precise instructions.
 
 then clone the pipeline:
 
@@ -72,11 +74,19 @@ python nextflow_workflows/scripts/download_data.py reference $NGS_REFERENCE_DIR/
 #### generate stub data for example
 
 ```
+cd nextflow_workflows
 meson setup -Dreference_dir=$NGS_REFERENCE_DIR/oncoscanner_reference $MESON_BUILDDIR
 meson compile -C $MESON_BUILDDIR generate-wgs
 ```
 
-### usage
+#### run the smoke test for example
+
+```
+meson test -C $MESON_BUILDDIR nextflow_workflow_sequence_align_interpret_smoke
+```
+
+
+### manual usage
 
 the pipeline has multiple variations, the main variation is "align_interpret"
 

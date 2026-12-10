@@ -1,5 +1,5 @@
 # nextflow_bin = find_program('nextflow')
-nextflow_bin = find_program('nextflow-25.04.7')
+nextflow_bin = find_program('nextflow-25.10.9-dist')
 nextflow_libdir = '/usr/local/lib/nextflow'
 test_datadir = get_option('test_datadir')
 enable_proprietary = get_option('enable_proprietary')
