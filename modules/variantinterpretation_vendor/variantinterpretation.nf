@@ -1,10 +1,11 @@
 // tagroi includes
 include { PREPAREBEDFILE                            } from './preparebedfile'
-include { TABIX_BGZIP as FIRST_COMPRESS             } from './nf-core/tabix/bgzip/main'
+// include { TABIX_BGZIP as FIRST_COMPRESS             } from './nf-core/tabix/bgzip/main'
 include { TABIX_BGZIP as SECOND_COMPRESS            } from './nf-core/tabix/bgzip/main'
 include { TABIX_TABIX                               } from './nf-core/tabix/tabix/main'
+include { BCFTOOLS_INDEX 			    } from './nf-core/bcftools/index/main'
 include { BCFTOOLS_INDEX as TAGROI_INDEX            } from './nf-core/bcftools/index/main'
-include { BCFTOOLS_ANNOTATE as BCFTOOLS_ADDROI      } from './nf-core/bcftools/annotate/main'
+// include { BCFTOOLS_ANNOTATE as BCFTOOLS_ADDROI      } from './nf-core/bcftools/annotate/main'
 include { BCFTOOLS_ANNOTATE as BCFTOOLS_RMVROI      } from './nf-core/bcftools/annotate/main'
 include { VEMBRANE_TAG as FILTER_TAGROI             } from './vembrane/tag/main'
 
@@ -22,6 +23,52 @@ include { UKB_TOOL_ONCOKB                           } from './UKB_tool'
 // tsv_conversion includes
 include { VEMBRANE_CREATE_FIELDS } from './vembrane/create-vembrane-fields/main'
 include { VEMBRANE_VEMBRANETABLE } from './vembrane/table/main'
+
+
+process BCFTOOLS_ADDROI {
+    label 'process_low'
+
+    conda "bioconda::bcftools=1.20"
+
+    input:
+    tuple val(meta), path(input), path(index)
+    path(annotations)
+    // path(annotations_index)
+    path(header_lines)
+
+    output:
+    tuple val(meta), path("*.{vcf,vcf.gz,bcf,bcf.gz}"), emit: vcf
+    tuple val(meta), path("*.tbi")                    , emit: tbi, optional: true
+    tuple val(meta), path("*.csi")                    , emit: csi, optional: true
+    path "versions.yml"                               , emit: versions
+
+    when:
+    task.ext.when == null || task.ext.when
+
+    script:
+    // Annotate regions contained in the provided BED-file using INFO/ROI='TRUE'
+    def prefix  = task.ext.prefix ?: "${meta.id}"
+    def header_file = header_lines ? "--header-lines ${header_lines}" : ''
+    def annotations_file = annotations ? "--annotations ${annotations}" : ''
+
+    def extension = "vcf"
+
+    def index_command = !index ? "bcftools index $input" : ''
+
+    if ("$input" == "${prefix}.${extension}") error "Input and output names are the same, set prefix in module configuration to disambiguate!"
+    """
+    $index_command
+
+    bcftools \\
+        annotate \\
+        --columns CHROM,FROM,TO,ROI \\
+        $annotations_file \\
+        $header_file \\
+        --output ${prefix}.${extension} \\
+        --threads $task.cpus \\
+        $input
+    """
+}
 
 workflow TAGROI {
 
@@ -44,22 +91,15 @@ workflow TAGROI {
     ch_tagbedfile = PREPAREBEDFILE.out.tagged_bedfile.map{it -> [ [ id:it.baseName ], it ] }
 
     // Compress with BGZIP and index with tabix
-    FIRST_COMPRESS (
-        ch_tagbedfile
-    )
-    TABIX_TABIX (
-        FIRST_COMPRESS.out.output
-    )
+    /*
+    FIRST_COMPRESS ( ch_tagbedfile )
 
     ch_posttabix = FIRST_COMPRESS.out.output.map{ in -> in[1] }.collect() // isolate filepath
+
+    TABIX_TABIX ( FIRST_COMPRESS.out.output )
+
     ch_posttabix_idx = TABIX_TABIX.out.tbi.map{ in -> in[1] }.collect() // isolate filepath
-
-    // Annotate regions contained in the provided BED-file using INFO/ROI='TRUE'
-    addroi_args = [
-            '--output-type z',
-            '--columns CHROM,FROM,TO,ROI'
-        ].join(' ').trim()
-
+    */
 
     rmvroi_args = [
             '--output-type z',
@@ -68,8 +108,7 @@ workflow TAGROI {
 
     BCFTOOLS_ADDROI (
         vcf_tbi,
-        ch_posttabix,
-        ch_posttabix_idx,
+        ch_tagbedfile,
         annotation_header
     )
 
