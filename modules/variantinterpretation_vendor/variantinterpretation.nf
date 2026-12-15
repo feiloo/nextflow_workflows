@@ -6,8 +6,8 @@ include { TABIX_TABIX                               } from './nf-core/tabix/tabi
 include { BCFTOOLS_INDEX 			    } from './nf-core/bcftools/index/main'
 include { BCFTOOLS_INDEX as TAGROI_INDEX            } from './nf-core/bcftools/index/main'
 // include { BCFTOOLS_ANNOTATE as BCFTOOLS_ADDROI      } from './nf-core/bcftools/annotate/main'
-include { BCFTOOLS_ANNOTATE as BCFTOOLS_RMVROI      } from './nf-core/bcftools/annotate/main'
-include { VEMBRANE_TAG as FILTER_TAGROI             } from './vembrane/tag/main'
+// include { BCFTOOLS_ANNOTATE as BCFTOOLS_RMVROI      } from './nf-core/bcftools/annotate/main'
+// include { VEMBRANE_TAG as FILTER_TAGROI             } from './vembrane/tag/main'
 
 
 // variantinterpretation includes
@@ -99,7 +99,6 @@ process BCFTOOLS_ADDROI {
     tuple val(meta), path("*.{vcf,vcf.gz,bcf,bcf.gz}"), emit: vcf
     tuple val(meta), path("*.tbi")                    , emit: tbi, optional: true
     tuple val(meta), path("*.csi")                    , emit: csi, optional: true
-    path "versions.yml"                               , emit: versions
 
     when:
     task.ext.when == null || task.ext.when
@@ -112,11 +111,8 @@ process BCFTOOLS_ADDROI {
 
     def extension = "vcf"
 
-    def index_command = !index ? "bcftools index $input" : ''
-
     if ("$input" == "${prefix}.${extension}") error "Input and output names are the same, set prefix in module configuration to disambiguate!"
     """
-    $index_command
 
     bcftools \\
         annotate \\
@@ -126,6 +122,81 @@ process BCFTOOLS_ADDROI {
         --output ${prefix}.${extension} \\
         --threads $task.cpus \\
         $input
+    """
+}
+
+process FILTER_TAGROI {
+    tag "$meta.id"
+    label 'process_low'
+
+    conda "bioconda::vembrane=1.0.7"
+
+    input:
+    tuple val(meta), path(vcf)
+    val tagargs
+
+    output:
+    tuple val(meta), path("*.vcf"), emit: vcf
+
+    when:
+    task.ext.when == null || task.ext.when
+
+    script:
+    def args = task.ext.args ?: ''
+    def prefix = task.ext.prefix ?: "${meta.id}"
+
+    """
+    vembrane tag \\
+        --output ${prefix}_tag.vcf \\
+        --output-fmt vcf \\
+        $tagargs \\
+        $args \\
+        $vcf
+
+    """
+}
+
+process BCFTOOLS_RMVROI {
+    label 'process_low'
+
+    conda "bioconda::bcftools=1.20"
+
+    input:
+    tuple val(meta), path(input)
+    path(annotations)
+    path(annotations_index)
+    path(header_lines)
+
+    output:
+    tuple val(meta), path("*.{vcf,vcf.gz,bcf,bcf.gz}"), emit: vcf
+    tuple val(meta), path("*.tbi")                    , emit: tbi, optional: true
+    tuple val(meta), path("*.csi")                    , emit: csi, optional: true
+
+    when:
+    task.ext.when == null || task.ext.when
+
+    script:
+    def prefix  = task.ext.prefix ?: "${meta.id}"
+    def header_file = header_lines ? "--header-lines ${header_lines}" : ''
+    def annotations_file = annotations ? "--annotations ${annotations}" : ''
+    def extension = "vcf.gz"
+
+    if ("$input" == "${prefix}.${extension}") error "Input and output names are the same, set prefix in module configuration to disambiguate!"
+
+    // Remove INFO/ROI=TRUE to keep INFO-Tag number consistent
+
+    """
+
+    bcftools \\
+        annotate \\
+	--output-type z \\
+	-x INFO/ROI \\
+        $annotations_file \\
+        $header_file \\
+        --output ${prefix}.${extension} \\
+        --threads $task.cpus \\
+        $input
+
     """
 }
 
@@ -142,6 +213,11 @@ workflow TAGROI {
     def f = file("${tmpdir}")
     f.text = "##INFO=<ID=ROI,Number=1,Type=String,Description=\"Region is present in the target regions BED file specified in variantinterpretation pipeline\">"
     annotation_header = Channel.value("${tmpdir}")
+
+
+    // a lot of the rewriting/refactoring here is because of code-bloat
+    // but additionally, this removes the repeated compression and decompression
+    // which doesnt significantly increase disk usage, since the wgs fastq data is hugely bigger
 
     // Include a boolean flag in the provided BED file for bcftools annotate
     PREPAREBEDFILE (
@@ -160,13 +236,6 @@ workflow TAGROI {
     ch_posttabix_idx = TABIX_TABIX.out.tbi.map{ in -> in[1] }.collect() // isolate filepath
     */
 
-    rmvroi_args = [
-            '--output-type z',
-            '-x INFO/ROI'
-        ].join(' ').trim()
-
-vcf_tbi.view()
-
     BCFTOOLS_ADDROI (
         vcf_tbi.map{ k -> [k[0], k[1]] }, 
         ch_tagbedfile.map{ k,v -> v },
@@ -174,7 +243,6 @@ vcf_tbi.view()
     )
 
     // Tag FILTER field in VCF
-
     ch_tagarg = channel.value('--tag not_in_ROI="INFO[\'ROI\'] == \'TRUE\'"')
 
     FILTER_TAGROI (
@@ -184,6 +252,7 @@ vcf_tbi.view()
 
     // Re-Compress and Index VCF after vembrane decompression
 
+/*
     SECOND_COMPRESS(
         FILTER_TAGROI.out.vcf
     )
@@ -192,8 +261,10 @@ vcf_tbi.view()
         SECOND_COMPRESS.out.output
     )
     ch_removeroi = SECOND_COMPRESS.out.output.join(TAGROI_INDEX.out.tbi)
+    */
 
-    // Remove INFO/ROI=TRUE to keep INFO-Tag number consistent
+    ch_removeroi = FILTER_TAGROI.out.vcf
+
     // Generate index for mixing with output data for downstream processes
 
     BCFTOOLS_RMVROI (
