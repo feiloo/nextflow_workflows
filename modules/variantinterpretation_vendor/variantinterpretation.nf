@@ -1,13 +1,6 @@
 // tagroi includes
 include { PREPAREBEDFILE                            } from './preparebedfile'
-// include { TABIX_BGZIP as FIRST_COMPRESS             } from './nf-core/tabix/bgzip/main'
-include { TABIX_BGZIP as SECOND_COMPRESS            } from './nf-core/tabix/bgzip/main'
-include { TABIX_TABIX                               } from './nf-core/tabix/tabix/main'
 include { BCFTOOLS_INDEX 			    } from './nf-core/bcftools/index/main'
-include { BCFTOOLS_INDEX as TAGROI_INDEX            } from './nf-core/bcftools/index/main'
-// include { BCFTOOLS_ANNOTATE as BCFTOOLS_ADDROI      } from './nf-core/bcftools/annotate/main'
-// include { BCFTOOLS_ANNOTATE as BCFTOOLS_RMVROI      } from './nf-core/bcftools/annotate/main'
-// include { VEMBRANE_TAG as FILTER_TAGROI             } from './vembrane/tag/main'
 
 
 // variantinterpretation includes
@@ -23,65 +16,6 @@ include { UKB_TOOL_ONCOKB                           } from './UKB_tool'
 // tsv_conversion includes
 include { VEMBRANE_CREATE_FIELDS } from './vembrane/create-vembrane-fields/main'
 include { VEMBRANE_VEMBRANETABLE } from './vembrane/table/main'
-
-
-/*
-process TABIX_BGZIP {
-    tag "$meta.id"
-    label 'process_single'
-
-    conda "${moduleDir}/environment.yml"
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
-        'https://depot.galaxyproject.org/singularity/htslib:1.20--h5efdd21_2' :
-        'biocontainers/htslib:1.20--h5efdd21_2' }"
-
-    input:
-    tuple val(meta), path(input)
-
-    output:
-    tuple val(meta), path("${output}")    , emit: output
-    tuple val(meta), path("${output}.gzi"), emit: gzi, optional: true
-    path  "versions.yml"                  , emit: versions
-
-    when:
-    task.ext.when == null || task.ext.when
-
-    script:
-    def args = task.ext.args ?: ''
-    prefix   = task.ext.prefix ?: "${meta.id}"
-    in_bgzip = ["gz", "bgz", "bgzf"].contains(input.getExtension())
-    extension = in_bgzip ? input.getBaseName().tokenize(".")[-1] : input.getExtension()
-    output   = in_bgzip ? "${prefix}.${extension}" : "${prefix}.${extension}.gz"
-    command = in_bgzip ? '-d' : ''
-    // Name the index according to $prefix, unless a name has been requested
-    if ((args.matches("(^| )-i\\b") || args.matches("(^| )--index(\$| )")) && !args.matches("(^| )-I\\b") && !args.matches("(^| )--index-name\\b")) {
-        args = args + " -I ${output}.gzi"
-    }
-    """
-    bgzip $command -c $args -@${task.cpus} $input > ${output}
-
-    cat <<-END_VERSIONS > versions.yml
-    "${task.process}":
-        tabix: \$(echo \$(tabix -h 2>&1) | sed 's/^.*Version: //; s/ .*\$//')
-    END_VERSIONS
-    """
-
-    stub:
-    prefix   = task.ext.prefix ?: "${meta.id}"
-    in_bgzip = ["gz", "bgz", "bgzf"].contains(input.getExtension())
-    output   = in_bgzip ? input.getBaseName() : "${prefix}.${input.getExtension()}.gz"
-
-    """
-    echo "" | gzip > ${output}
-    touch ${output}.gzi
-
-    cat <<-END_VERSIONS > versions.yml
-    "${task.process}":
-        tabix: \$(echo \$(tabix -h 2>&1) | sed 's/^.*Version: //; s/ .*\$//')
-    END_VERSIONS
-    """
-}
-*/
 
 
 process BCFTOOLS_ADDROI {
@@ -163,36 +97,21 @@ process BCFTOOLS_RMVROI {
 
     input:
     tuple val(meta), path(input)
-    path(annotations)
-    path(annotations_index)
-    path(header_lines)
 
     output:
     tuple val(meta), path("*.{vcf,vcf.gz,bcf,bcf.gz}"), emit: vcf
-    tuple val(meta), path("*.tbi")                    , emit: tbi, optional: true
-    tuple val(meta), path("*.csi")                    , emit: csi, optional: true
-
-    when:
-    task.ext.when == null || task.ext.when
 
     script:
     def prefix  = task.ext.prefix ?: "${meta.id}"
-    def header_file = header_lines ? "--header-lines ${header_lines}" : ''
-    def annotations_file = annotations ? "--annotations ${annotations}" : ''
     def extension = "vcf.gz"
-
     if ("$input" == "${prefix}.${extension}") error "Input and output names are the same, set prefix in module configuration to disambiguate!"
-
     // Remove INFO/ROI=TRUE to keep INFO-Tag number consistent
 
     """
-
     bcftools \\
         annotate \\
 	--output-type z \\
 	-x INFO/ROI \\
-        $annotations_file \\
-        $header_file \\
         --output ${prefix}.${extension} \\
         --threads $task.cpus \\
         $input
@@ -225,17 +144,6 @@ workflow TAGROI {
     )
     ch_tagbedfile = PREPAREBEDFILE.out.tagged_bedfile.map{it -> [ [ id:it.baseName ], it ] }
 
-    // Compress with BGZIP and index with tabix
-    /*
-    FIRST_COMPRESS ( ch_tagbedfile )
-
-    ch_posttabix = FIRST_COMPRESS.out.output.map{ in -> in[1] }.collect() // isolate filepath
-
-    TABIX_TABIX ( FIRST_COMPRESS.out.output )
-
-    ch_posttabix_idx = TABIX_TABIX.out.tbi.map{ in -> in[1] }.collect() // isolate filepath
-    */
-
     BCFTOOLS_ADDROI (
         vcf_tbi.map{ k -> [k[0], k[1]] }, 
         ch_tagbedfile.map{ k,v -> v },
@@ -245,35 +153,16 @@ workflow TAGROI {
     // Tag FILTER field in VCF
     ch_tagarg = channel.value('--tag not_in_ROI="INFO[\'ROI\'] == \'TRUE\'"')
 
-    FILTER_TAGROI (
-        BCFTOOLS_ADDROI.out.vcf,
-        ch_tagarg
-    )
+    FILTER_TAGROI ( BCFTOOLS_ADDROI.out.vcf, ch_tagarg )
 
     // Re-Compress and Index VCF after vembrane decompression
-
-/*
-    SECOND_COMPRESS(
-        FILTER_TAGROI.out.vcf
-    )
-
-    TAGROI_INDEX(
-        SECOND_COMPRESS.out.output
-    )
-    ch_removeroi = SECOND_COMPRESS.out.output.join(TAGROI_INDEX.out.tbi)
-    */
 
     ch_removeroi = FILTER_TAGROI.out.vcf
 
     // Generate index for mixing with output data for downstream processes
 
-    BCFTOOLS_RMVROI (
-        ch_removeroi, [], [], []
-    )
-
-    BCFTOOLS_INDEX  (
-        BCFTOOLS_RMVROI.out.vcf
-    )
+    BCFTOOLS_RMVROI ( ch_removeroi )
+    BCFTOOLS_INDEX  ( BCFTOOLS_RMVROI.out.vcf )
     ch_posttagging = BCFTOOLS_RMVROI.out.vcf.join(BCFTOOLS_INDEX.out.tbi)
 
     emit:
