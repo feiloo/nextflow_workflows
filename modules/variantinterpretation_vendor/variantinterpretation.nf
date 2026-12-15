@@ -139,9 +139,7 @@ workflow TAGROI {
     // which doesnt significantly increase disk usage, since the wgs fastq data is hugely bigger
 
     // Include a boolean flag in the provided BED file for bcftools annotate
-    PREPAREBEDFILE (
-        bedfile
-    )
+    PREPAREBEDFILE ( bedfile )
     ch_tagbedfile = PREPAREBEDFILE.out.tagged_bedfile.map{it -> [ [ id:it.baseName ], it ] }
 
     BCFTOOLS_ADDROI (
@@ -152,16 +150,10 @@ workflow TAGROI {
 
     // Tag FILTER field in VCF
     ch_tagarg = channel.value('--tag not_in_ROI="INFO[\'ROI\'] == \'TRUE\'"')
-
     FILTER_TAGROI ( BCFTOOLS_ADDROI.out.vcf, ch_tagarg )
 
-    // Re-Compress and Index VCF after vembrane decompression
-
-    ch_removeroi = FILTER_TAGROI.out.vcf
-
     // Generate index for mixing with output data for downstream processes
-
-    BCFTOOLS_RMVROI ( ch_removeroi )
+    BCFTOOLS_RMVROI ( FILTER_TAGROI.out.vcf )
     BCFTOOLS_INDEX  ( BCFTOOLS_RMVROI.out.vcf )
     ch_posttagging = BCFTOOLS_RMVROI.out.vcf.join(BCFTOOLS_INDEX.out.tbi)
 
