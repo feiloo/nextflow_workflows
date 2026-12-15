@@ -25,13 +25,72 @@ include { VEMBRANE_CREATE_FIELDS } from './vembrane/create-vembrane-fields/main'
 include { VEMBRANE_VEMBRANETABLE } from './vembrane/table/main'
 
 
+/*
+process TABIX_BGZIP {
+    tag "$meta.id"
+    label 'process_single'
+
+    conda "${moduleDir}/environment.yml"
+    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
+        'https://depot.galaxyproject.org/singularity/htslib:1.20--h5efdd21_2' :
+        'biocontainers/htslib:1.20--h5efdd21_2' }"
+
+    input:
+    tuple val(meta), path(input)
+
+    output:
+    tuple val(meta), path("${output}")    , emit: output
+    tuple val(meta), path("${output}.gzi"), emit: gzi, optional: true
+    path  "versions.yml"                  , emit: versions
+
+    when:
+    task.ext.when == null || task.ext.when
+
+    script:
+    def args = task.ext.args ?: ''
+    prefix   = task.ext.prefix ?: "${meta.id}"
+    in_bgzip = ["gz", "bgz", "bgzf"].contains(input.getExtension())
+    extension = in_bgzip ? input.getBaseName().tokenize(".")[-1] : input.getExtension()
+    output   = in_bgzip ? "${prefix}.${extension}" : "${prefix}.${extension}.gz"
+    command = in_bgzip ? '-d' : ''
+    // Name the index according to $prefix, unless a name has been requested
+    if ((args.matches("(^| )-i\\b") || args.matches("(^| )--index(\$| )")) && !args.matches("(^| )-I\\b") && !args.matches("(^| )--index-name\\b")) {
+        args = args + " -I ${output}.gzi"
+    }
+    """
+    bgzip $command -c $args -@${task.cpus} $input > ${output}
+
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        tabix: \$(echo \$(tabix -h 2>&1) | sed 's/^.*Version: //; s/ .*\$//')
+    END_VERSIONS
+    """
+
+    stub:
+    prefix   = task.ext.prefix ?: "${meta.id}"
+    in_bgzip = ["gz", "bgz", "bgzf"].contains(input.getExtension())
+    output   = in_bgzip ? input.getBaseName() : "${prefix}.${input.getExtension()}.gz"
+
+    """
+    echo "" | gzip > ${output}
+    touch ${output}.gzi
+
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        tabix: \$(echo \$(tabix -h 2>&1) | sed 's/^.*Version: //; s/ .*\$//')
+    END_VERSIONS
+    """
+}
+*/
+
+
 process BCFTOOLS_ADDROI {
     label 'process_low'
 
     conda "bioconda::bcftools=1.20"
 
     input:
-    tuple val(meta), path(input), path(index)
+    tuple val(meta), path(input)
     path(annotations)
     // path(annotations_index)
     path(header_lines)
@@ -106,9 +165,11 @@ workflow TAGROI {
             '-x INFO/ROI'
         ].join(' ').trim()
 
+vcf_tbi.view()
+
     BCFTOOLS_ADDROI (
-        vcf_tbi,
-        ch_tagbedfile,
+        vcf_tbi.map{ k -> [k[0], k[1]] }, 
+        ch_tagbedfile.map{ k,v -> v },
         annotation_header
     )
 
