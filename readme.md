@@ -4,40 +4,22 @@ this repo contains the OncoScanner pipeline for somatic WGS and WES analysis.
 
 the implementation is inspired by various nf-core modules and the nf-core/sarek pipeline.
 
-## AI development disclaimer
-
-before tag 0.3.0 (18.06.2026), this repo contained no llm/agent generated code.
-
-after this, llm/agent generated code and manipulation thereof is used, but humanly reviewed or tested.
-
-## full scale WGS example
-
-### ressource requirements, recommended
-
-this pipeline requires about 5 times the input (batch) size as temporary (workdir) storage per WGS sample.
-
-the output is normally about 1.2 times the input size (level 5 bgzip compressed fq.gz)
-
-more than 256 GB of ram are recommended.
-
-a WGS sample is estimated to take about 1800 cpu-hours (epyc milan).
-
-a batch of 4 wgs samples takes about 5 days to calculate.
-
-note: its possible to run with lower resources, but it would slow development and research.
+## quickstart example with synthetic data
 
 ### software setup
 
-for now we recommend running on a single host with conda.
+nextflow is highly flexible.
+a simplest way is to run (portably) from a single folder, 
 
-there are multiple ways of running the workflow. 
-
-the simplest way is to run (portable) from a single folder, 
-
-dependencies:
+runtime dependencies:
 
 * nextflow 25.10.9
-* miniforge (conda)
+* miniforge (conda) with bioconda
+
+setup dependencies:
+
+* meson
+* boto3 (python)
 
 see docs/ for precise instructions.
 
@@ -57,34 +39,37 @@ export NEXTFLOW_CALLDIR="$(pwd)/nextflow_calldir"
 export NEXTFLOW_WORKDIR_CUSTOM="$(pwd)/nextflow_workdir"
 export NEXTFLOW_OUTPUTDIR_CUSTOM="$(pwd)/nextflow_outputdir"
 export NEXTFLOW_STOREDIR="$(pwd)/cache"
-export MESON_BUILDDIR="$(pwd)/builddir"
 ```
 
 ### configuration
 
-see the environment variables and nextflow-configs like `modules/oncoscanner/user.config`
+see the environment variables and nextflow-configs like `modules/oncoscanner/user.config` for default available settings
 
-#### download required reference data
+### data setup
+
+download required reference data
 
 ```
-pip install boto3
 python nextflow_workflows/scripts/download_data.py reference $NGS_REFERENCE_DIR/oncoscanner_reference
+```
+
+check reference data hashes in parallel:
+
+```
+pushd $NGS_REFERENCE_DIR/oncoscanner_reference
+cat nextflow_workflows/scripts/igenomes_sha256sum.txt | parallel --pipe -N1 sha256sum -c
+popd
 ```
 
 #### generate stub data for example
 
 ```
-cd nextflow_workflows
+pushd nextflow_workflows
 meson setup -Dreference_dir=$NGS_REFERENCE_DIR/oncoscanner_reference $MESON_BUILDDIR
 meson compile -C $MESON_BUILDDIR generate-wgs
+cp -r $MESON_BUILDDIR/test_work $NEXTFLOW_CALLDIR/example_batch1
+popd
 ```
-
-#### run the smoke test for example
-
-```
-meson test -C $MESON_BUILDDIR nextflow_workflow_sequence_align_interpret_smoke
-```
-
 
 ### manual usage
 
@@ -126,84 +111,24 @@ cd $NEXTFLOW_CALLDIR && nextflow \
         -log nextflow.log \
         run $NEXTFLOW_MODULES/oncoscanner/ \
         --workflow_variation align_interpret \
+        --input_dir $NEXTFLOW_CALLDIR/example_batch1 \
         --samplesheet samplesheet.csv \
         --hash_db md5sum.txt \
         -c $NEXTFLOW_MODULES/oncoscanner/user.config \
         --library_type wgs \
-        --input_dir $NEXTFLOW_CALLDIR \
         -profile standard \
         -offline \
         -resume \
-        --tag routine_establish,wgs
+        --tag wgs,
 ```
 
+the outputs will be in $NEXTFLOW_OUTPUTDIR_CUSTOM
 
+## AI development disclaimer
 
-## development
+before tag 0.3.0 (18.06.2026), this repo contained no llm/agent generated code.
 
-for development, you can set the NEXTFLOW_MODULES variable to this repos modules directory:
-```
-export NEXTFLOW_MODULES="$(pwd)/modules"
-```
-
-development dependencies:
-
-* meson
-
-### building
-
-the meson buildsystem enables additional steps for building, testing and packaging.
-
-#### create a builddir
-
-meson uses out of source build directories, which has various advantages.
-
-create one with:
-
-```
-meson setup --wipe -D test_datadir=path_to_datadir/ -D external_deps=path_to_external_deps/ path_to_builddir/
-```
-
-#### compile with meson
-
-```
-cd /path_to_builddir/
-meson compile
-```
-
-#### run tests with meson
-
-test setup: todo
-
-now configure the tests with them:
-
-```
-cd /path_to_builddir
-meson configure -Dtest_datadir=/path_to_test_samplesheet_dir
-```
-
-run tests
-
-```
-meson test
-```
-
-#### install tools natively
-
-instead of conda or containers, the required tools within the pipeline can be installed locally, see:
-
-```
-scripts/build_deps.sh
-scripts/install_deps.sh
-```
-
-#### use merged container
-
-another way is to use a single container for all processes or for the whole pipeline, see:
-
-```
-scripts/gen_container.sh
-```
+after this, llm/agent generated code and manipulation thereof is used, but humanly reviewed or tested.
 
 # References, (generated, see docs/references.bib)
 
