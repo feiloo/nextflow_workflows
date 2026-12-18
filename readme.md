@@ -35,10 +35,15 @@ git clone --recursive https://github.com/feiloo/nextflow_workflows.git
 mkdir reference nextflow_calldir nextflow_workdir nextflow_outputdir cache
 export NEXTFLOW_MODULES="$(pwd)/nextflow_workflows/modules"
 export NGS_REFERENCE_DIR="$(pwd)/reference"
-export NEXTFLOW_CALLDIR="$(pwd)/nextflow_calldir"
-export NEXTFLOW_WORKDIR_CUSTOM="$(pwd)/nextflow_workdir"
 export NEXTFLOW_OUTPUTDIR_CUSTOM="$(pwd)/nextflow_outputdir"
+```
+
+recommended nextflow env vars, for resumability
+
+```
+export NEXTFLOW_WORKDIR_CUSTOM="$(pwd)/nextflow_workdir"
 export NEXTFLOW_STOREDIR="$(pwd)/cache"
+export NXF_CACHE_DIR="$(pwd)/nxf_cache_dir"
 ```
 
 ### configuration
@@ -67,7 +72,7 @@ popd
 pushd nextflow_workflows
 meson setup -Dreference_dir=$NGS_REFERENCE_DIR/oncoscanner_reference $MESON_BUILDDIR
 meson compile -C $MESON_BUILDDIR generate-wgs
-cp -r $MESON_BUILDDIR/test_work $NEXTFLOW_CALLDIR/example_batch1
+cp -r $MESON_BUILDDIR/test_work example_batch1
 popd
 ```
 
@@ -107,18 +112,17 @@ the pipeline uses the fastq samplesheet.csv and md5sum.txt files relative from t
 now start the pipeline.
 
 ```
-cd $NEXTFLOW_CALLDIR && nextflow \
+nextflow \
         -log nextflow.log \
         run $NEXTFLOW_MODULES/oncoscanner/ \
-        --workflow_variation align_interpret \
-        --input_dir $NEXTFLOW_CALLDIR/example_batch1 \
-        --samplesheet samplesheet.csv \
-        --hash_db md5sum.txt \
-        -c $NEXTFLOW_MODULES/oncoscanner/user.config \
-        --library_type wgs \
-        -profile standard \
         -offline \
         -resume \
+        -c $NEXTFLOW_MODULES/oncoscanner/user.config \
+        --workflow_variation align_interpret \
+        --input_dir example_batch1 \
+        --samplesheet samplesheet.csv \
+        --hash_db md5sum.txt \
+        --library_type wgs \
         --tag wgs,
 ```
 
